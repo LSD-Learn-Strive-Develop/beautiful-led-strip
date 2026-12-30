@@ -96,6 +96,22 @@ async def _run_new_year(dm: DisplayManager, led: LEDController) -> None:
     show = NewYearShow(led)
     target = dm.new_year_date
     snow_only = dm.snow_requested
+    if snow_only:
+        # Разделяем ручной запуск /snow
+        from src.display.snow import SNOW_DURATION
+
+        dm.snow_requested = False
+        dm.show_active = True
+        loop = asyncio.get_running_loop()
+        start = loop.time()
+
+        try:
+            while loop.time() - start < SNOW_DURATION:
+                show.snow.draw(loop.time() - start)
+                await asyncio.sleep(0.04)
+        finally:
+            dm.show_active = False
+        return
     preview = dm.preview_requested or snow_only
     previous_mode = dm.mode
     loop = asyncio.get_running_loop()

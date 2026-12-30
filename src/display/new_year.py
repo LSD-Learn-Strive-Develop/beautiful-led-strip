@@ -3,14 +3,16 @@
 import math
 from datetime import datetime
 
-from src.display.snow import SNOW_DURATION, Snowfall
+from src.display.snow import Snowfall
 from src.led.controller import LEDController
 from src.led.symbols import RGB_COLORS
 
 COUNTDOWN = 300
 PREVIEW = 75
 SNOW_START = 40
-SHOW_END = SNOW_START + SNOW_DURATION
+SHOW_END = 50  # Продолжительность снегопада 10с.
+# Общее время анимации: 50с, чтобы при завершении успеть увидеть "00:00", вместо "00:01"
+
 GREETING = "   ПУНК! С НОВЫМ ГОДОМ!!!   "
 
 # The strip in this project uses red, blue, green channel order.
