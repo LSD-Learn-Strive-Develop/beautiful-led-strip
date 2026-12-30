@@ -84,6 +84,7 @@ class DisplayManager:
         if (now - self._new_year_date).total_seconds() >= SHOW_END:
             self._new_year_date = next_new_year(now)
         self.preview_requested = False
+        self.snow_requested = False
         self.show_active = False
     
     @property
@@ -221,7 +222,7 @@ class DisplayManager:
     
     def is_countdown_protected(self) -> bool:
         """Only the New Year show may write to the LEDs while active."""
-        return self.show_active or self.preview_requested
+        return self.show_active or self.preview_requested or self.snow_requested
 
     def get_random_color_from_existing(self) -> tuple[int, int, int]:
         """Get a random color from existing colors (excluding black).

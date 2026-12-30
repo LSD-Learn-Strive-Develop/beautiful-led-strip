@@ -3,12 +3,14 @@
 import math
 from datetime import datetime
 
+from src.display.snow import SNOW_DURATION, Snowfall
 from src.led.controller import LEDController
 from src.led.symbols import RGB_COLORS
 
 COUNTDOWN = 300
 PREVIEW = 75
-SHOW_END = 40
+SNOW_START = 40
+SHOW_END = SNOW_START + SNOW_DURATION
 GREETING = "   ПУНК! С НОВЫМ ГОДОМ!!!   "
 
 # The strip in this project uses red, blue, green channel order.
@@ -18,7 +20,7 @@ PALETTE = (GOLD, ICE, (130, 45, 0), (0, 30, 120), (85, 125, 0))
 
 
 def next_new_year(now: datetime) -> datetime:
-    """Keep the current New Year during the first 40 seconds after midnight."""
+    """Keep the current New Year until the show finishes."""
     start = datetime(now.year, 1, 1)
     if (now - start).total_seconds() < SHOW_END:
         return start
@@ -61,6 +63,7 @@ class NewYearShow:
     def __init__(self, led: LEDController):
         self.led = led
         self.last_frame = None
+        self.snow = Snowfall(led)
 
     async def draw(self, seconds_left: float, year: int):
         """Use absolute time so a slow frame never shifts the next stage."""
@@ -84,8 +87,10 @@ class NewYearShow:
         elif elapsed < 25:
             step = int((elapsed - 8) * (len(GREETING) - 3) / 17)
             await self._text(GREETING[step:step + 4], PALETTE[step % len(PALETTE)])
-        elif elapsed < SHOW_END:
+        elif elapsed < SNOW_START:
             self.led.show_segments(fireworks(elapsed - 25))
+        elif elapsed < SHOW_END:
+            self.snow.draw(elapsed - SNOW_START)
 
     async def _text(self, text, color):
         if self.last_frame != (text, color):

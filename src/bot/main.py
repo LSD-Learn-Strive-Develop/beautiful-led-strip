@@ -12,7 +12,7 @@ from aiogram.types import TelegramObject
 
 from src.config import get_config
 from src.display import TimeDisplay
-from src.display.new_year import COUNTDOWN, PREVIEW, SHOW_END, NewYearShow, next_new_year
+from src.display.new_year import COUNTDOWN, PREVIEW, SHOW_END, SNOW_START, NewYearShow, next_new_year
 from src.led.controller import LEDController
 from src.bot.app import AppContext, ColorStorage, DisplayManager
 from src.bot.admin_manager import AdminManager
@@ -68,7 +68,7 @@ async def run_display_loop(app_context: AppContext) -> None:
     while True:
         regular = asyncio.create_task(_regular_display(app_context, time_display))
         try:
-            while not dm.preview_requested:
+            while not (dm.preview_requested or dm.snow_requested):
                 now = datetime.now()
                 remaining = (dm.new_year_date - now).total_seconds()
                 if remaining <= -SHOW_END:
@@ -95,19 +95,24 @@ async def _run_new_year(dm: DisplayManager, led: LEDController) -> None:
     """Preview uses its own timer. The real show follows the Pi's local clock."""
     show = NewYearShow(led)
     target = dm.new_year_date
-    preview = dm.preview_requested
+    snow_only = dm.snow_requested
+    preview = dm.preview_requested or snow_only
     previous_mode = dm.mode
     loop = asyncio.get_running_loop()
-    deadline = loop.time() + PREVIEW
+    # For /snow, start the preview at the first frame after the fireworks.
+    deadline = loop.time() - SNOW_START if snow_only else loop.time() + PREVIEW
     dm.show_active = True
     dm.preview_requested = False
-    dm.set_mode("fight")
+    dm.snow_requested = False
+    if not snow_only:
+        dm.set_mode("fight")
     try:
         while True:
             now = datetime.now()
             remaining = (target - now).total_seconds()
             if preview and remaining <= COUNTDOWN:
                 preview = False  # A clock adjustment must not hide the real event.
+                dm.set_mode("fight")
             if preview:
                 remaining = deadline - loop.time()
             if remaining <= -SHOW_END:
@@ -116,7 +121,7 @@ async def _run_new_year(dm: DisplayManager, led: LEDController) -> None:
                 break
             if remaining > COUNTDOWN:
                 break  # System time was corrected backwards.
-            if remaining <= 60:
+            if 0 < remaining <= 60:
                 dm.enter_fast_mode()
             await show.draw(remaining, target.year)
             await asyncio.sleep(0.04 if remaining <= 10 else 0.1)

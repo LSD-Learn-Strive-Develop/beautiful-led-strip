@@ -4,6 +4,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 
 from src.display.new_year import COUNTDOWN, PREVIEW, SHOW_END
+from src.display.snow import SNOW_DURATION
 
 from aiogram import Router
 from aiogram.filters import Command
@@ -50,6 +51,7 @@ async def cmd_help(message: Message, app_context: "AppContext") -> None:
     if app_context.admin_manager.is_admin(user_id):
         help_text += (
             "\n\n👑 Команды админа:\n"
+            "/snow — запустить снегопад\n"
             "/test_new_year — проверить отсчёт и поздравление\n"
             "/set_new_year_date <YYYY-MM-DD HH:MM:SS> — установить дату Нового года"
         )
@@ -154,6 +156,22 @@ async def cmd_list_admins(message: Message, app_context: "AppContext") -> None:
         await message.reply(f"👥 Список админов:\n\n{admin_list}")
     else:
         await message.reply("ℹ️ Список админов пуст (кроме супер-админа)")
+
+
+@router.message(Command("snow"))
+async def cmd_snow(message: Message, app_context: "AppContext") -> None:
+    if not message.from_user or not app_context.admin_manager.is_admin(message.from_user.id):
+        await message.reply("Снегопад доступен только администраторам")
+        return
+
+    dm = app_context.display_manager
+    remaining = (dm.new_year_date - datetime.now()).total_seconds()
+    if dm.is_countdown_protected() or remaining <= COUNTDOWN + SNOW_DURATION:
+        await message.reply("Показ уже идёт или скоро начнётся")
+        return
+
+    dm.snow_requested = True
+    await message.reply(f"❄️ Снегопад на {SNOW_DURATION} с")
 
 
 @router.message(Command("test_new_year"))

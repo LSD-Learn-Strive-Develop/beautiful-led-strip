@@ -116,6 +116,17 @@ class LEDController:
                 await self._draw_block(offset, block, fast=True, override_color=color)
         self.pixels.show()
 
+    def show_points(self, points: dict[tuple[int, int, int], tuple[int, int, int]]) -> None:
+        """Draw individual LEDs keyed by (digit, segment, pixel in segment)."""
+        self._begin_frame()
+        for (pos, segment, index), color in points.items():
+            offset = self._get_symbol_offset(pos)
+            pixel = offset + (segment - 1) * self.config.leds_per_segment + index
+            if any(color):
+                self.pixels[pixel] = color
+                self._lit_pixels.add(pixel)
+        self.pixels.show()
+
     def show_segments(self, segments) -> None:
         """Draw (position, segment number, color) triples in one refresh."""
         self._begin_frame()
