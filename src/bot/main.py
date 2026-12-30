@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import suppress
+from datetime import datetime
 from typing import Any
 
 from aiogram import Bot, Dispatcher
 from aiogram.types import TelegramObject
 
 from src.config import get_config
+from src.display import TimeDisplay
+from src.display.new_year import COUNTDOWN, PREVIEW, SHOW_END, SNOW_START, NewYearShow, next_new_year
 from src.led.controller import LEDController
 from src.bot.app import AppContext, ColorStorage, DisplayManager
 from src.bot.admin_manager import AdminManager
@@ -56,20 +60,105 @@ async def create_app_context() -> AppContext:
 
 
 async def run_display_loop(app_context: AppContext) -> None:
-    """Main display update loop.
-    
-    Handles time display, weather, countdown, slots, and pending actions.
-    """
-    from src.display import TimeDisplay, CountdownDisplay, TextDisplay, SlotsDisplay
+    """Pause the regular display (including long scrolling text) during the show."""
+    dm = app_context.display_manager
+    led = app_context.led_controller
+    time_display = TimeDisplay(led)
+
+    while True:
+        regular = asyncio.create_task(_regular_display(app_context, time_display))
+        try:
+            while not (dm.preview_requested or dm.snow_requested):
+                now = datetime.now()
+                remaining = (dm.new_year_date - now).total_seconds()
+                if remaining <= -SHOW_END:
+                    dm.set_new_year_date(next_new_year(now))
+                    continue
+                if remaining <= COUNTDOWN:
+                    break
+                done, _ = await asyncio.wait({regular}, timeout=0.1)
+                if done:
+                    return regular.result()
+        finally:
+            regular.cancel()
+            with suppress(asyncio.CancelledError):
+                await regular
+
+        await _run_new_year(dm, led)
+        if led.current_color == (0, 0, 0):
+            led.set_color(dm.get_random_color_from_existing())
+        led.rainbow_mode = dm.rainbow_mode
+        await time_display.show_current_time(fast=True)
+
+
+async def _run_new_year(dm: DisplayManager, led: LEDController) -> None:
+    """Preview uses its own timer. The real show follows the Pi's local clock."""
+    show = NewYearShow(led)
+    target = dm.new_year_date
+    snow_only = dm.snow_requested
+    if snow_only:
+        # Разделяем ручной запуск /snow
+        from src.display.snow import SNOW_DURATION
+
+        dm.snow_requested = False
+        dm.show_active = True
+        loop = asyncio.get_running_loop()
+        start = loop.time()
+
+        try:
+            while loop.time() - start < SNOW_DURATION:
+                show.snow.draw(loop.time() - start)
+                await asyncio.sleep(0.04)
+        finally:
+            dm.show_active = False
+        return
+    preview = dm.preview_requested or snow_only
+    previous_mode = dm.mode
+    loop = asyncio.get_running_loop()
+    # For /snow, start the preview at the first frame after the fireworks.
+    deadline = loop.time() - SNOW_START if snow_only else loop.time() + PREVIEW
+    dm.show_active = True
+    dm.preview_requested = False
+    dm.snow_requested = False
+    if not snow_only:
+        dm.set_mode("fight")
+    try:
+        while True:
+            now = datetime.now()
+            remaining = (target - now).total_seconds()
+            if preview and remaining <= COUNTDOWN:
+                preview = False  # A clock adjustment must not hide the real event.
+                dm.set_mode("fight")
+            if preview:
+                remaining = deadline - loop.time()
+            if remaining <= -SHOW_END:
+                if not preview:
+                    dm.set_new_year_date(next_new_year(now))
+                break
+            if remaining > COUNTDOWN:
+                break  # System time was corrected backwards.
+            if 0 < remaining <= 60:
+                dm.enter_fast_mode()
+            await show.draw(remaining, target.year)
+            await asyncio.sleep(0.04 if remaining <= 10 else 0.1)
+    finally:
+        dm.show_active = False
+        if preview:
+            dm.set_mode(previous_mode.name.lower())
+        else:
+            dm.exit_countdown()
+            dm.disable_rainbow()
+
+
+async def _regular_display(app_context: AppContext, time_display: TimeDisplay) -> None:
+    from src.display import CountdownDisplay, TextDisplay, SlotsDisplay
     from src.services import WeatherService
-    from src.led.effects import rainbow_cycle
-    
+
     config = app_context.config
     led = app_context.led_controller
     dm = app_context.display_manager
     
     # Initialize display modules
-    time_display = TimeDisplay(led)
     countdown_display = CountdownDisplay(led, dm.new_year_date)
     text_display = TextDisplay(led)
     slots_display = SlotsDisplay(led)
@@ -123,7 +212,7 @@ async def run_display_loop(app_context: AppContext) -> None:
         if pending_action == "temperature":
             dm.set_display_busy(True)
             try:
-                temp_str = weather_service.get_temperature_display()
+                temp_str = await asyncio.to_thread(weather_service.get_temperature_display)
                 await text_display.show_static_text(temp_str)
                 await asyncio.sleep(wait_time)
             finally:
@@ -160,8 +249,8 @@ async def run_display_loop(app_context: AppContext) -> None:
                     app_context.color_storage.save_color(random_color)
 
                 # New minute: show weather (if fresh), then time
-                if weather_service.get_temperature() is not None:
-                    temp_str = weather_service.get_temperature_display()
+                if await asyncio.to_thread(weather_service.get_temperature) is not None:
+                    temp_str = await asyncio.to_thread(weather_service.get_temperature_display)
                     await text_display.show_static_text(temp_str)
                     await asyncio.sleep(5)
 
@@ -180,18 +269,19 @@ async def run_display_loop(app_context: AppContext) -> None:
                     app_context.color_storage.save_color(random_color)
 
                 # New minute: show weather (if fresh), greeting, then time
-                if weather_service.get_temperature() is not None:
-                    temp_str = weather_service.get_temperature_display()
+                if await asyncio.to_thread(weather_service.get_temperature) is not None:
+                    temp_str = await asyncio.to_thread(weather_service.get_temperature_display)
                     await text_display.show_static_text(temp_str)
                     await asyncio.sleep(5)
                 
                 # Enable rainbow mode for greeting text
                 dm.enable_rainbow()
                 led.rainbow_mode = True  # Set immediately for text display
-                await text_display.show_scrolling_text("С НОВЫМ ГОДОМ")
-                # Disable rainbow mode after text display
-                dm.disable_rainbow()
-                led.rainbow_mode = False  # Set immediately for time display
+                try:
+                    await text_display.show_scrolling_text("С НОВЫМ ГОДОМ")
+                finally:
+                    dm.disable_rainbow()
+                    led.rainbow_mode = False
                 
                 await time_display.show_current_time()
                 await asyncio.sleep(5)
@@ -199,24 +289,11 @@ async def run_display_loop(app_context: AppContext) -> None:
                 # Color or rainbow mode changed: just redraw time
                 await time_display.show_current_time()
         
-        elif dm.mode.name in ("FIGHT", "FIGHT_FAST"):
-            if countdown_display.is_complete():
-                # Countdown finished!
-                dm.exit_countdown()
-                # Enable rainbow mode for greeting text
-                dm.enable_rainbow()
-                led.rainbow_mode = True
-                await text_display.show_scrolling_text("ПУНК! С НОВЫМ ГОДОМ!!!")
-                # Keep rainbow mode enabled for rainbow cycle
-                await rainbow_cycle(led)
-            else:
-                if countdown_display.value_changed() or color_changed or rainbow_changed or pending_action == "refresh":
-                    fast = dm.mode.name == "FIGHT_FAST"
-                    await countdown_display.show_countdown(fast)
-                
-                if countdown_display.is_final_minute():
-                    dm.enter_fast_mode()
-        
+        elif dm.mode.name == "FIGHT":
+            # Manual countdown before the automatic five-minute window.
+            if countdown_display.value_changed() or color_changed or rainbow_changed or pending_action == "refresh":
+                await countdown_display.show_countdown(fast=True)
+
         last_color = current_color
         last_rainbow_mode = led.rainbow_mode
         await asyncio.sleep(0.1)  # Small delay to prevent tight loop

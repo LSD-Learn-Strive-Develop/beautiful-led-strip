@@ -12,6 +12,8 @@ from typing import TYPE_CHECKING, Optional
 
 from aiogram import Bot
 
+from src.display.new_year import SHOW_END, next_new_year
+
 if TYPE_CHECKING:
     from src.config import Config
     from src.led.controller import LEDController
@@ -77,7 +79,13 @@ class DisplayManager:
         self._slots_active: bool = False  # True while slots animation is running
         self._display_busy: bool = False  # True while any animation is running
         self._rainbow_mode: bool = False
-        self._new_year_date: datetime = config.new_year_date
+        now = datetime.now()
+        self._new_year_date = config.new_year_date or next_new_year(now)
+        if (now - self._new_year_date).total_seconds() >= SHOW_END:
+            self._new_year_date = next_new_year(now)
+        self.preview_requested = False
+        self.snow_requested = False
+        self.show_active = False
     
     @property
     def mode(self) -> DisplayMode:
@@ -213,15 +221,9 @@ class DisplayManager:
         self._mode = DisplayMode.MAIN
     
     def is_countdown_protected(self) -> bool:
-        """Check if countdown is in protected mode (final minute or fast mode).
-        
-        During protected mode, only admins can interact with the display.
-        
-        Returns:
-            True if in FIGHT_FAST mode (last minute before New Year)
-        """
-        return self._mode == DisplayMode.FIGHT_FAST
-    
+        """Only the New Year show may write to the LEDs while active."""
+        return self.show_active or self.preview_requested or self.snow_requested
+
     def get_random_color_from_existing(self) -> tuple[int, int, int]:
         """Get a random color from existing colors (excluding black).
         

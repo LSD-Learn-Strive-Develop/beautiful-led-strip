@@ -51,7 +51,7 @@ class Config:
     telegram: TelegramConfig
     weather: WeatherConfig
     led: LEDConfig
-    new_year_date: datetime
+    new_year_date: Optional[datetime]
     base_dir: Path
     data_dir: Path
 
@@ -74,6 +74,7 @@ def load_config() -> Config:
     
     base_dir = Path(__file__).parent.parent
     
+    target = _get_env("NEW_YEAR_DATE").strip()
     return Config(
         telegram=TelegramConfig(
             bot_token=_get_env("TELEGRAM_BOT_TOKEN", required=True),
@@ -90,10 +91,7 @@ def load_config() -> Config:
             pin=_get_env("LED_PIN", "D18"),
             count=int(_get_env("LED_COUNT", "392")),
         ),
-        new_year_date=datetime.strptime(
-            _get_env("NEW_YEAR_DATE", "2026-01-01 00:00:00"),
-            "%Y-%m-%d %H:%M:%S"
-        ),
+        new_year_date=datetime.strptime(target, "%Y-%m-%d %H:%M:%S") if target else None,
         base_dir=base_dir,
         data_dir=base_dir / "data",
     )

@@ -1,6 +1,10 @@
 """Command handlers for Telegram bot."""
 
+from datetime import datetime
 from typing import TYPE_CHECKING
+
+from src.display.new_year import COUNTDOWN, PREVIEW, SHOW_END
+from src.display.snow import SNOW_DURATION
 
 from aiogram import Router
 from aiogram.filters import Command
@@ -47,6 +51,8 @@ async def cmd_help(message: Message, app_context: "AppContext") -> None:
     if app_context.admin_manager.is_admin(user_id):
         help_text += (
             "\n\n👑 Команды админа:\n"
+            "/snow — запустить снегопад\n"
+            "/test_new_year — проверить отсчёт и поздравление\n"
             "/set_new_year_date <YYYY-MM-DD HH:MM:SS> — установить дату Нового года"
         )
     
@@ -152,6 +158,38 @@ async def cmd_list_admins(message: Message, app_context: "AppContext") -> None:
         await message.reply("ℹ️ Список админов пуст (кроме супер-админа)")
 
 
+@router.message(Command("snow"))
+async def cmd_snow(message: Message, app_context: "AppContext") -> None:
+    if not message.from_user or not app_context.admin_manager.is_admin(message.from_user.id):
+        await message.reply("Снегопад доступен только администраторам")
+        return
+
+    dm = app_context.display_manager
+    remaining = (dm.new_year_date - datetime.now()).total_seconds()
+    if dm.is_countdown_protected() or remaining <= COUNTDOWN + SNOW_DURATION:
+        await message.reply("Показ уже идёт или скоро начнётся")
+        return
+
+    dm.snow_requested = True
+    await message.reply(f"❄️ Снегопад на {SNOW_DURATION} с")
+
+
+@router.message(Command("test_new_year"))
+async def cmd_test_new_year(message: Message, app_context: "AppContext") -> None:
+    if not message.from_user or not app_context.admin_manager.is_admin(message.from_user.id):
+        await message.reply("Тест доступен только администраторам")
+        return
+
+    dm = app_context.display_manager
+    remaining = (dm.new_year_date - datetime.now()).total_seconds()
+    if dm.is_countdown_protected() or remaining <= COUNTDOWN + PREVIEW + SHOW_END:
+        await message.reply("Показ уже идёт или скоро начнётся")
+        return
+
+    dm.preview_requested = True
+    await message.reply(f"Тест запущен. Отсчёт {PREVIEW} с, поздравление {SHOW_END} с.")
+
+
 @router.message(Command("set_new_year_date"))
 async def cmd_set_new_year_date(message: Message, app_context: "AppContext") -> None:
     """Handle /set_new_year_date command. Admin only."""
@@ -170,14 +208,20 @@ async def cmd_set_new_year_date(message: Message, app_context: "AppContext") -> 
     if len(args) < 2:
         await message.reply(
             "Использование: /set_new_year_date <YYYY-MM-DD HH:MM:SS>\n\n"
-            "Пример: /set_new_year_date 2026-01-01 00:00:00"
+            "Пример: /set_new_year_date 2027-01-01 00:00:00"
         )
         return
     
     try:
-        from datetime import datetime
         new_date = datetime.strptime(args[1], "%Y-%m-%d %H:%M:%S")
         
+        if app_context.display_manager.is_countdown_protected():
+            await message.reply("Дождитесь окончания новогоднего показа")
+            return
+        if new_date <= datetime.now():
+            await message.reply("Укажите будущую дату")
+            return
+
         # Set new date in display manager
         app_context.display_manager.set_new_year_date(new_date)
         

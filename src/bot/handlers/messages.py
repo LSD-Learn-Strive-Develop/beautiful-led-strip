@@ -62,12 +62,10 @@ async def handle_dice(message: Message, app_context: AppContext) -> None:
     
     user_id = message.from_user.id
     
-    # Block during countdown final minute (except admins)
     if app_context.display_manager.is_countdown_protected():
-        if not app_context.admin_manager.is_admin(user_id):
-            await message.reply("🎄 Обратный отсчёт! Подожди немного...")
-            return
-    
+        await message.reply("🎄 Идёт новогодний показ")
+        return
+
     # Block if display is busy with another animation
     if app_context.display_manager.display_busy:
         await message.reply("Подожди пару секунд ⏳")
@@ -107,9 +105,8 @@ async def handle_message(message: Message, app_context: AppContext) -> None:
     text = message.text
     is_admin = app_context.admin_manager.is_admin(user_id)
     
-    # Block during countdown final minute (except admins)
-    if app_context.display_manager.is_countdown_protected() and not is_admin:
-        await message.reply("🎄 Обратный отсчёт! Подожди немного...")
+    if app_context.display_manager.is_countdown_protected():
+        await message.reply("🎄 Идёт новогодний показ")
         return
     
     # Rate limiting

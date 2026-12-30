@@ -102,6 +102,43 @@ class LEDController:
         """
         return self.config.pixels_per_symbol * (self.SYMBOL_POSITIONS - 1 - position)
     
+    def _begin_frame(self) -> None:
+        self.pixels.fill((0, 0, 0))
+        self._lit_pixels.clear()
+
+    async def show_frame(self, text: str, color: tuple[int, int, int]) -> None:
+        """Write all four characters in one refresh, including partial segments."""
+        self._begin_frame()
+        for pos, char in enumerate(text[:4]):
+            symbol = int(char) if char.isdigit() else char
+            offset = self._get_symbol_offset(pos)
+            for block in get_symbol_definition(symbol) or []:
+                await self._draw_block(offset, block, fast=True, override_color=color)
+        self.pixels.show()
+
+    def show_points(self, points: dict[tuple[int, int, int], tuple[int, int, int]]) -> None:
+        """Draw individual LEDs keyed by (digit, segment, pixel in segment)."""
+        self._begin_frame()
+        for (pos, segment, index), color in points.items():
+            offset = self._get_symbol_offset(pos)
+            pixel = offset + (segment - 1) * self.config.leds_per_segment + index
+            if any(color):
+                self.pixels[pixel] = color
+                self._lit_pixels.add(pixel)
+        self.pixels.show()
+
+    def show_segments(self, segments) -> None:
+        """Draw (position, segment number, color) triples in one refresh."""
+        self._begin_frame()
+        size = self.config.leds_per_segment
+        for pos, segment, color in segments:
+            start = self._get_symbol_offset(pos) + (segment - 1) * size
+            for index in range(start, start + size):
+                self.pixels[index] = color
+                if any(color):
+                    self._lit_pixels.add(index)
+        self.pixels.show()
+
     async def show_symbol(
         self,
         position: int,
@@ -182,6 +219,7 @@ class LEDController:
             self._lit_pixels.add(pixel_index)  # Track this pixel as lit
             if not fast:
                 self.pixels.show()
+                await asyncio.sleep(0)  # Let the scheduled show preempt slow drawing.
     
     async def show_slot_symbol(
         self,
